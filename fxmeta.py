@@ -147,8 +147,8 @@ def _yaml_quote(s):
 
 
 # ── 已知欄位定義 ────────────────────────────────────────────
-KNOWN_LISTS = {'symptoms', 'tags', 'related', 'supersedes'}
-KNOWN_SCALARS = {'id', 'slug', 'type', 'title', 'status'}
+KNOWN_LISTS = {'symptoms', 'tags', 'related', 'supersedes', 'environment', 'evidence'}
+KNOWN_SCALARS = {'id', 'slug', 'type', 'title', 'status', 'verification_status'}
 ALLOWED_STATUS = {'active', 'superseded', 'draft', 'wontfix', 'archived'}
 STATUS_MAP = {
     'active': 'active', 'in-progress': 'active', 'open': 'active',
@@ -156,7 +156,7 @@ STATUS_MAP = {
     'superseded': 'superseded', 'draft': 'draft', 'wontfix': 'wontfix',
     'rejected': 'wontfix', 'archived': 'archived',
 }
-ORDER = ['id', 'slug', 'type', 'title', 'tags', 'symptoms', 'status', 'supersedes', 'related']
+ORDER = ['id', 'slug', 'type', 'title', 'tags', 'symptoms', 'status', 'verification_status', 'environment', 'evidence', 'supersedes', 'related']
 
 
 # ─── §4 section-level trust metadata（唯一權威）──────────────

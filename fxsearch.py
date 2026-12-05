@@ -371,6 +371,14 @@ def build_entries(fixdir):
     return entries
 
 
+def _meta_list(value):
+    if isinstance(value, list):
+        return [str(x).strip().strip('"\'') for x in value if str(x).strip()]
+    if value in (None, ''):
+        return []
+    return [str(value).strip().strip('"\'')]
+
+
 def _build_entry(fid, fn, sn, heading, fm, bi, cont, fm_toks=None, file_title=None, file_rule=None):
     toks = []
     # heading 2x
@@ -418,6 +426,11 @@ def _build_entry(fid, fn, sn, heading, fm, bi, cont, fm_toks=None, file_title=No
         # file-level status: superseded files rank half and badge [X] (2026-09-22)
         'superseded': str(fm.get('status') or '').strip().startswith('superseded'),
         'supersedes': [str(x).strip().strip('"\'') for x in (fm.get('supersedes') or [])],
+        # shrimp-memory borrow: machine-readable verification, environment boundary,
+        # and evidence pointers. Missing fields stay unknown/empty for legacy entries.
+        'verification_status': str(fm.get('verification_status') or fm.get('verified') or 'unknown'),
+        'environment': _meta_list(fm.get('environment') or fm.get('env')),
+        'evidence': _meta_list(fm.get('evidence')),
     }
 
 
@@ -430,12 +443,24 @@ def _badge(state):
     return f'[{b}]'
 
 
-def _top_for_query(bm, entries, q, limit):
+def _top_for_query(bm, entries, q, limit, preferred_env=None):
     """單一 query 的完整排序流程，回傳 (top, matched_sections)。"""
     results = search_hybrid(bm, entries, q, limit=limit)
     # ponytail: superseded files keep showing (content is still true) but at half score,
     # so the live entry that absorbed them wins the tie.
-    results = sorted(((i, s * 0.5 if entries[i]['superseded'] else s) for i, s in results),
+    env_terms = {x.strip().lower() for x in (preferred_env or '').split(',') if x.strip()}
+
+    def _weighted(i, score):
+        e = entries[i]
+        factor = 0.5 if e['superseded'] else 1.0
+        if str(e.get('verification_status') or '').lower() == 'failed':
+            factor *= 0.5
+        entry_env = {x.lower() for x in e.get('environment') or []}
+        if env_terms and entry_env & env_terms:
+            factor *= 1.15
+        return score * factor
+
+    results = sorted(((i, _weighted(i, s)) for i, s in results),
                      key=lambda x: -x[1])
     # group by file; a superseded file whose absorber is also in the results is hidden
     # outright (its text now lives in the absorber), otherwise it stays at half score.
@@ -456,7 +481,7 @@ def _top_for_query(bm, entries, q, limit):
 
 def main():
     if len(sys.argv) < 2:
-        print("usage: fxsearch.py <query>... [--limit N] [--all] [--json] [--type defect|insight]", file=sys.stderr)
+        print("usage: fxsearch.py <query>... [--limit N] [--all] [--json] [--type defect|insight] [--env ENV]", file=sys.stderr)
         sys.exit(1)
     # Walk flags before positional
     args = sys.argv[1:]
@@ -465,6 +490,7 @@ def main():
     # --spill：兩段式注入（借鏡 MCP resource_link）。預設仍回全文，呼叫端加了才只回 ID＋首行。
     spill = False
     etype = None
+    preferred_env = None
     # 多 query：一次呼叫查完整批（/fi 查重一條一條跑，每回合重載模型與索引）。
     queries = []
     i = 0
@@ -478,6 +504,9 @@ def main():
         elif a == '--type' and i+1 < len(args):
             etype = args[i+1]
             i += 1
+        elif a == '--env' and i+1 < len(args):
+            preferred_env = args[i+1]
+            i += 1
         elif a == '--queries-file' and i+1 < len(args):
             with open(args[i+1]) as f:
                 queries.extend(ln.strip() for ln in f if ln.strip())
@@ -488,7 +517,7 @@ def main():
             queries.append(a)
         i += 1
     if not queries:
-        print("usage: fxsearch.py <query>... [--queries-file F] [--limit N] [--json] [--type defect|insight]", file=sys.stderr)
+        print("usage: fxsearch.py <query>... [--queries-file F] [--limit N] [--json] [--type defect|insight] [--env ENV]", file=sys.stderr)
         sys.exit(1)
     q = queries[0]
     fixdir = os.environ.get('FIXINDEX_DIR') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixes')
@@ -502,7 +531,7 @@ def main():
             print("(no entries)")
         return
     bm = BM25Engine(entries)
-    per_query = [(qq,) + _top_for_query(bm, entries, qq, limit) for qq in queries]
+    per_query = [(qq,) + _top_for_query(bm, entries, qq, limit, preferred_env) for qq in queries]
     if json_out:
         def _pack(top):
             return [{'key': e['key'], 'file': e['file'], 'section': e['section'],
@@ -510,7 +539,10 @@ def main():
                      'title': e['title'], 'rule': e['rule'],
                      'trust_state': 'superseded' if e['superseded'] else e['trust_state'],
                      'last_verified': e['last_verified'],
-                     'outcome': e['outcome']} for e, s in top]
+                     'outcome': e['outcome'],
+                     'verification_status': e.get('verification_status', 'unknown'),
+                     'environment': e.get('environment', []),
+                     'evidence': e.get('evidence', [])} for e, s in top]
         if len(per_query) == 1:
             print(json.dumps({'query': q, 'hits': _pack(per_query[0][1])}, ensure_ascii=False))
         else:

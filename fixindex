@@ -213,6 +213,7 @@ fixindex — symptom→fix lookup for personal bug runbook
 
 Commands:
   fixindex find <keyword>...    BM25 + contextual blurb 語意排序（fxsearch）；--spill 只回 ID／檔名／標題
+                                --env darwin,zsh 讓 environment 相符條目加分
                                 多個 keyword 或 --queries-file F 一次查完（模型與索引只載一次）
   fixindex insights <topic>     find 限 type: insight（設計決策/可轉移洞見）；plan 起點按主題提取
   fixindex insights             無參數：列出全部 insight 條目
@@ -799,6 +800,7 @@ fixindex fi — 一行 pipe 記 defect/經驗（自動 dedup→domain append→�
   混合輸入: SYMPTOM+INSIGHT 同 pipe → 自動拆成 defect+insight 兩筆、單一 commit
   多筆批次: 每筆之間一行 %% → 逐筆寫入、pull/commit/push 各一次（/fi 用這個）
   SLUG: <缺陷短語>  自己命名檔名（ROOT 是中文敘述時機械取材會歪，stderr 會提醒補）
+  選填 metadata: ENV: darwin,zsh；EVIDENCE: <指令/commit/路徑>；VERIFICATION-STATUS: verified_local
 舊介面（指定 domain 直接 append）: fixindex fi <domain> [--title T] [--push] [--new]
 誤配/誤寫還原: git checkout -- fixes/NNNN-*.md  （append 前有 .fi-undo- 快照）
 EOF

@@ -717,8 +717,42 @@ def _verified_on():
     return f'{host} {datetime.date.today().isoformat()}'
 
 
+
+
+def _csv_list(value):
+    """Comma/whitespace-ish metadata list input → clean list. Empty → []."""
+    if isinstance(value, (list, tuple)):
+        return [str(x).strip() for x in value if str(x).strip()]
+    return [x.strip() for x in re.split(r'[,，]', str(value or '')) if x.strip()]
+
+
+def _infer_verification_status(verify, evidence=None, explicit=None):
+    """Machine-readable verification state for new defect entries.
+
+    Explicit VERIFICATION-STATUS wins. Otherwise a concrete VERIFY command means
+    verified_local; the historical placeholder `verified` without evidence means
+    unknown. This avoids manufacturing confidence for entries that only carry a
+    template/default word.
+    """
+    allowed = {'planned', 'implemented_local', 'verified_local', 'deployed_unverified',
+               'verified_production', 'failed', 'unknown', 'unverified'}
+    if explicit:
+        v = str(explicit).strip().lower().replace('-', '_')
+        return v if v in allowed else 'unknown'
+    v = str(verify or '').strip().lower()
+    if v in ('failed', 'fail'):
+        return 'failed'
+    placeholders = {'', 'verified', 'unverified', 'unknown', 'n/a', 'none'}
+    if v and v not in placeholders:
+        return 'verified_local'
+    if v == 'verified' and str(evidence or '').strip():
+        return 'verified_local'
+    return 'unknown'
+
+
 def build_entry(fid, title, symptoms, root, fix, verify, slug, tags=None, detail='',
-                evidence=None, rule=''):
+                evidence=None, rule='', verification_status=None,
+                environment=None):
     """Build a defect entry scaffold. If evidence is non-empty AND verify is
     non-empty, the first section is marked **State:** verified with **Evidence:**
     and **Last verified:** (today, ISO). Otherwise legacy-compatible (no trust
@@ -735,6 +769,16 @@ def build_entry(fid, title, symptoms, root, fix, verify, slug, tags=None, detail
     for s in symptoms:
         parts.append(f'  - {_q(s)}')
     parts.append('status: active')
+    vstatus = _infer_verification_status(verify, evidence, verification_status)
+    parts.append(f'verification_status: {vstatus}')
+    env_items = _csv_list(environment)
+    if env_items:
+        parts.append('environment:')
+        for item in env_items:
+            parts.append(f'  - {_q(item)}')
+    if evidence and str(evidence).strip():
+        parts.append('evidence:')
+        parts.append(f'  - {_q(str(evidence).strip())}')
     parts.append('supersedes: []')
     parts.append('related: []')
     parts.append(f'verified_on: {_verified_on()}')
@@ -1314,6 +1358,8 @@ def _pipeline_defect(fields, detail, mode, tags_arg, title_override, defer_commi
     fix = fields.get('fix', 'applied')
     verify = fields.get('verify', 'verified')
     evidence = fields.get('evidence', '')
+    verification_status = fields.get('verification_status')
+    environment = fields.get('environment') or fields.get('env')
 
     symps = [s.strip() for s in sympt.split(';') if s.strip()]
     if not symps:
@@ -1330,7 +1376,8 @@ def _pipeline_defect(fields, detail, mode, tags_arg, title_override, defer_commi
     dup = find_duplicate(title)
 
     if mode == '--shadow':
-        payload = {'preview_lines': len(build_entry(next_id(), title, symps, root, fix, verify, '', tags, '', evidence).split('\n'))}
+        payload = {'preview_lines': len(build_entry(next_id(), title, symps, root, fix, verify, '', tags, '', evidence,
+                                verification_status=verification_status, environment=environment).split('\n'))}
         if dup:
             payload['dedup'] = {'supersedes': dup[0], 'overlap': round(dup[1], 2)}
         else:
@@ -1367,7 +1414,8 @@ def _pipeline_defect(fields, detail, mode, tags_arg, title_override, defer_commi
             new_id = next_id(_locked=False)
             slug, _slug_kind = _slug_pick(fields.get('slug'), root, title)
             entry = build_entry(new_id, title, symps, root, fix, verify, slug, tags, detail, evidence,
-                                rule=fields.get('rule', ''))
+                                rule=fields.get('rule', ''), verification_status=verification_status,
+                                environment=environment)
             os.makedirs(FIXINDEX_DIR, exist_ok=True)
             path = os.path.join(FIXINDEX_DIR, f'{new_id}-{slug}.md')
             with open(path, 'w', encoding='utf-8', newline='\n') as f:
@@ -1427,7 +1475,8 @@ def _pipeline_defect(fields, detail, mode, tags_arg, title_override, defer_commi
             fid = next_id(_locked=False)
             slug, _slug_kind = _slug_pick(fields.get('slug'), root, title)
             entry = build_entry(fid, title, symps, root, fix, verify, slug, tags, detail,
-                                evidence, rule=fields.get('rule', ''))
+                                evidence, rule=fields.get('rule', ''),
+                                verification_status=verification_status, environment=environment)
             os.makedirs(FIXINDEX_DIR, exist_ok=True)
             path = os.path.join(FIXINDEX_DIR, f'{fid}-{slug}.md')
             with open(path, 'w', encoding='utf-8', newline='\n') as f:
@@ -1451,6 +1500,7 @@ def _pipeline_defect(fields, detail, mode, tags_arg, title_override, defer_commi
 # 未列於此的 KEY 行（如 `NOTE:`）照舊落入 detail_lines 當自由文字，可當 symptom。
 RECOGNISED_KEYS = frozenset((
     'symptom', 'root', 'fix', 'verify', 'evidence',          # defect 欄位
+    'env', 'environment', 'verification-status',           # memory metadata
     'context', 'insight', 'implication', 'revisit-when',     # insight 欄位
     'queries', 'type',                                       # insight 中介資料
     'slug', 'rule',                                          # 兩者共用
@@ -1550,6 +1600,10 @@ def _main_one(args, stdin_text):
                     n_defect_slug += 1
             if k in ('symptom', 'root', 'fix', 'verify', 'evidence'):
                 fields.setdefault(k, v)
+            elif k in ('env', 'environment'):
+                fields.setdefault('environment', v)
+            elif k == 'verification-status':
+                fields.setdefault('verification_status', v)
             elif k in ('context', 'insight', 'implication', 'revisit-when'):
                 in_insight = True
                 # 同一 pipe 多行 INSIGHT: 要累加；原本覆寫只留最後一條（10084／10085 掉了第一條）

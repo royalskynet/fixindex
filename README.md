@@ -169,6 +169,8 @@ printf 'SYMPTOM: ...\nROOT: ...\nFIX: ...\nVERIFY: <可重跑的驗證命令>' |
 
 RULE: 是一行泛化規則（`RULE: 遇到這類問題先查 X`），寫進 body 供 grep / fxsearch 檢索，也是 `fixindex prune` 判斷「這條值不值得留」的依據。
 
+新 defect 條目會帶三個選填、機器可讀的記憶 metadata：`verification_status`（由具體 `VERIFY:` 推斷為 `verified_local`，空白或占位文字為 `unknown`，也可用 `VERIFICATION-STATUS:` 明示）、`environment`（`ENV: darwin,zsh` 或 `ENVIRONMENT:`，代表適用邊界）、`evidence`（`EVIDENCE:` 的證據指標；只存指令／commit／路徑，不存 transcript）。舊條目缺欄位視為 unknown，不批次回填。
+
 ### 記 insight（已固化設計決策）
 
 insight 型條目記「值得留住、但不是 defect 的設計決策/教訓」。用獨立 KEY（`INSIGHT:` 或 `TYPE: insight` 觸發）：
@@ -211,7 +213,10 @@ python3 fxsearch.py <kw>  # 直接呼叫 BM25 引擎
 ```bash
 python3 fxsearch.py "wrapped frontmatter"                 # 文字輸出
 python3 fxsearch.py --json --limit 3 "wrapped frontmatter" # JSON
+python3 fxsearch.py --env darwin,zsh "zsh glob"             # 環境相符加分
 ```
+
+`verification_status: failed` 的條目降權；`environment` 與 `--env` 有交集時加分。`--json` 會回傳 `verification_status`、`environment`、`evidence`，方便 agent 判斷證據鏈。
 
 ### 兩種檢索模式
 
