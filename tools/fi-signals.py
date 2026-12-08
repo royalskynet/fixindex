@@ -2,14 +2,12 @@
 """fi-signals — /fi 的零 LLM 訊號抽取（借鏡 claude-reflect-system 的 extract_signals：正則抓訊號，主 session 審）。
 
 用法：fi-signals.py [session.jsonl]          印上次 /fi 之後的訊號清單（不帶路徑＝用 $CLAUDE_CODE_SESSION_ID 定位本 session）
-      fi-signals.py --ack [session.jsonl]    標記已處理到目前行數（/fi 寫完才呼叫）
-路徑的檔名不是本 session id 時回 2（防掃錯、ack 錯 session）；補掃別的 session 設 FI_FOREIGN=1。
+      fi-signals.py --ack [session.jsonl]    標記已處理到目前行數（/fi 寫完才呼叫）；路徑不是本 session 回 2，補掃別的 session 設 FI_FOREIGN=1
 訊號兩種：ERR＝工具回報失敗（is_error，hook 擋下不算）＋觸發它的指令；USER＝使用者糾正。
 標記檔與 fi-run 共用（~/.local/state/fixindex/fi-mark/<sid>），備援掃描不會重掃已處理段。
 退出碼：0 有訊號｜5 沒有新內容｜2 用法錯誤
 """
-import glob
-import json
+import glob, json
 import os
 import re
 import sys
@@ -44,13 +42,10 @@ def main(argv):
     sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
     if not args and sid:  # 不帶路徑：用本 session id 定位，不靠 mtime 猜
         base = os.environ.get('CLAUDE_CONFIG_DIR') or os.path.expanduser('~/.claude')
-        hits = sorted(glob.glob(os.path.join(base, 'projects', '*', sid + '.jsonl')))
-        if hits:
-            args = [hits[0]]
+        args = sorted(glob.glob(os.path.join(base, 'projects', '*', sid + '.jsonl')))[:1]
     if (len(args) == 1 and sid and os.path.isfile(args[0]) and os.environ.get('FI_FOREIGN') != '1'
             and os.path.basename(args[0]).rsplit('.', 1)[0] != sid):
-        print('fi-signals: %s 不是本 session（%s）的紀錄檔；不帶路徑會自動定位，補掃別的 session 設 FI_FOREIGN=1'
-              % (args[0], sid), file=sys.stderr)
+        print('fi-signals: %s 不是本 session（%s）的紀錄檔；不帶路徑會自動定位，補掃別的 session 設 FI_FOREIGN=1' % (args[0], sid), file=sys.stderr)
         return 2
     if len(args) != 1 or not os.path.isfile(args[0]):
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
