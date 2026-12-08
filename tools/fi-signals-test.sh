@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# fi-signals 最小測試：抓 ERR／USER、濾掉 hook 擋下／輸出裡的 FAIL 字樣／系統注入、--ack 前移標記、沒新內容 rc=5
+# fi-signals 最小測試：抓 ERR／USER、濾掉 hook 擋下／輸出裡的 FAIL 字樣／系統注入、--ack 前移標記、沒新內容 rc=5、
+# 路徑不是本 session 要擋（rc=2、不動標記）、不帶路徑用 CLAUDE_CODE_SESSION_ID 自動定位
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 export FI_STATE_DIR="$T/state"
+unset CLAUDE_CODE_SESSION_ID CLAUDE_CONFIG_DIR FI_FOREIGN   # 測試在 Claude Code 裡跑時環境已有 sid，既有案例不該受影響
 J="$T/sess.jsonl"
 pass=0; fail=0
 ok() { if eval "$2"; then echo "PASS $1"; pass=$((pass+1)); else echo "FAIL $1"; fail=$((fail+1)); fi; }
@@ -40,5 +42,17 @@ out="$(python3 "$HERE/fi-signals.py" "$J")"
 ok c10-only-new '[ "$(printf "%s\n" "$out" | wc -l | tr -d " ")" = 1 ] && printf "%s\n" "$out" | grep -q "L13 USER 又忘"'
 python3 "$HERE/fi-signals.py" >/dev/null 2>&1; rc=$?
 ok c11-usage '[ "$rc" = 2 ]'
+before="$(cat "$FI_STATE_DIR/sess")"
+CLAUDE_CODE_SESSION_ID=other-sid python3 "$HERE/fi-signals.py" "$J" >/dev/null 2>&1; rc=$?
+ok c12-foreign-blocked '[ "$rc" = 2 ]'
+CLAUDE_CODE_SESSION_ID=other-sid python3 "$HERE/fi-signals.py" --ack "$J" >/dev/null 2>&1; rc=$?
+ok c13-foreign-ack-blocked '[ "$rc" = 2 ] && [ "$(cat "$FI_STATE_DIR/sess")" = "$before" ]'
+FI_FOREIGN=1 CLAUDE_CODE_SESSION_ID=other-sid python3 "$HERE/fi-signals.py" "$J" >/dev/null 2>&1; rc=$?
+ok c14-foreign-optin '[ "$rc" != 2 ]'
+mkdir -p "$T/cfg/projects/p1"; cp "$J" "$T/cfg/projects/p1/sid-abc.jsonl"
+out="$(CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_CODE_SESSION_ID=sid-abc python3 "$HERE/fi-signals.py")"; rc=$?
+ok c15-auto-locate '[ "$rc" = 0 ] && printf "%s\n" "$out" | grep -q "ERR sed"'
+CLAUDE_CONFIG_DIR="$T/cfg" CLAUDE_CODE_SESSION_ID=sid-abc python3 "$HERE/fi-signals.py" --ack
+ok c16-auto-ack '[ "$(cat "$FI_STATE_DIR/sid-abc")" = 13 ]'
 echo "pass=$pass fail=$fail"
 [ "$fail" = 0 ]
