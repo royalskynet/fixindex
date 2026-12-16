@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # fi-reminder.sh — Claude Code Stop hook（fixindex 收尾 fi 提醒 + git 同步閘門）。
-# 三件事：
+# 兩件事：
 #   【閘門】若本次有 git commit/push 跡象但 fixindex status 非 clean（含離線積壓
 #          pending_push）→ 提醒（v5 abolish 後不 block），指示如何補同步。
-#   【長 session 催換】60 turn 起每 15 turn 提醒一次（advisory）。
 #   【疑似修過 defect 未記】非小任務（tool_use ≥ threshold）且有除錯/修復跡象、
 #          沒呼叫 fixindex fi/new/auto 或用 Skill fi → 一次性 block，強制直接跑 /fi。
 # 一律輸出合法單行 JSON（decision: block/allow 或 continue:true systemMessage）。
@@ -49,7 +48,6 @@ mutated = False
 mutations = 0   # 改檔次數；defect 提醒的「已提醒」記號存這個數，之後有新改檔才再提醒
 debug_evidence = False
 tool_calls = 0
-assistant_turns = 0
 first_ts = last_ts = None   # fix 9696：牆鐘時長才是 OOM 風險指標，turn 數不是
 
 try:
@@ -70,8 +68,6 @@ try:
                 last_ts = _ts
             msg = rec.get('message')
             blocks = msg.get('content') if isinstance(msg, dict) else None
-            if t == 'assistant':
-                assistant_turns += 1
             if t == 'assistant' and isinstance(blocks, list):
                 for b in blocks:
                     if not isinstance(b, dict):
@@ -173,15 +169,6 @@ if fi_called or git_commit_seen or fixes_edited:
                 '落後 remote 先 `git pull --rebase --autostash`；'
                 '若確認無需同步，一句話說明後即可停。')
         remind(reason)
-
-# ---- 長 session 催換（一題一 session，token-partitioned-sutton）----
-# 60 turn 起每 15 turn 提醒一次；advisory，不 deny。以 mark 檔記上一回提醒 turn，防多 session 共檔狂刷。
-_mark = os.path.expanduser(f'~/.claude/guard-state/turns-reminded-{os.path.basename(tp)[:8]}')
-try: _last = int(open(_mark).read())
-except Exception: _last = 0
-if assistant_turns >= 60 and assistant_turns - _last >= 15:
-    open(_mark, 'w').write(str(assistant_turns))
-    remind(f'本 session 已 {assistant_turns} turn：換題請 `fts new`；同題續做可 /compact；搜尋類派工 deep。')
 
 # ---- 規模門檻：小任務不值得 fi 成本 ----
 THRESHOLD = 40
