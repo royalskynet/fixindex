@@ -24,6 +24,7 @@ description: 回顧當次 session，挖出值得增補 fixindex 的 insights（�
    printf 'SLUG: …\nSYMPTOM: …\nROOT: …\nFIX: …\nVERIFY: …\nRULE: …\n%%%%\nSLUG: …\nCONTEXT: …\nINSIGHT: …\nIMPLICATION: …\nQUERIES: …\nRULE: …\n' | fixindex fi && fixindex status --json --assert-clean && python3 ~/dev/fixindex/tools/fi-signals.py --ack
    ```
    批次只 pull／commit／push 各一次，每筆約 2–3 秒；逐筆呼叫每筆約 10 秒。驗收看 JSON 的 `"pushed": true`，不用 `fixindex find --json` 找正文字串（它只回標題與規則，不含正文）。
+   planner-lock 下由 worker 代跑時，`--ack` 要帶 planner 的 jsonl 路徑並設 `FI_FOREIGN=1`（例：`FI_FOREIGN=1 python3 ~/dev/fixindex/tools/fi-signals.py --ack <planner.jsonl>`）；worker 自己的 session id 跟 planner 不同，不設會回 rc=2。
 4. **回報**：新增（編號＋核心）、補充（追加到哪條）、略過各一行；沒有就「本 session 無新的可記經驗」。
 
 ## 備援（fi-run，等同 claude-reflect 的 --scan-history）
