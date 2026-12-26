@@ -233,7 +233,7 @@ const PRIOR_ART_CMD = /\bgh\s+search\b|\bnpm\s+(search|view)\b|\bbrew\s+search\b
 const PRIOR_ART_TOOL = /^(WebSearch|WebFetch)$|context7|deepwiki/i;
 // 「要拉新依賴」＝最典型的選輪子時刻。npm i 不帶套件名（還原 lockfile）不算。
 const DEP_ADD_CMD = /\b(npm|pnpm|yarn|bun)\s+(i|install|add)\s+[^-\s]|\bpip3?\s+install\s+(?!-r\b|-e\b)[^-\s]|\buv\s+(add|pip\s+install)\s|\bbrew\s+install\s|\bcargo\s+add\s|\bgo\s+get\s/;
-const WHEEL_HINT = '先跑 `/wheel`（三軸：官方文檔／社群共識／成熟輪子 → 輪子卡裁決）。自造是最後一格。';
+const WHEEL_HINT = '可照抄下一步：先跑 `/wheel`（三軸：官方文檔／社群共識／成熟輪子 → 輪子卡裁決）。trivial 改寫 `輪子：不適用（原因）`；非 trivial 寫 `輪子：<裁決> <來源>`。自造是最後一格。';
 function priorArtSeen(transcriptPath) {
   try {
     if (!transcriptPath || !fs.existsSync(transcriptPath)) return null;
@@ -375,10 +375,10 @@ function headlessArtifactGate(payload) {
       }
     }
     if (!hit) return false;
-    const msg = '[HEADLESS-GATE] 攔截：工單/計畫內含手動操作要求。\n' +
+    const msg = '[HEADLESS-GATE] 何時會擋：Write/Edit `~/.claude/plans/` 或 ExitPlanMode 的內容含有要人操作 WebUI／瀏覽器／終端／Telegram 的指示。\n' +
       '命中：' + hit.why + ' → "' + hit.line + '"\n' +
       '這是無頭設備，沒有 GUI，使用者無法在終端執行任何指令。\n' +
-      '改法：找對應的 HTTP API / CLI / 檔案寫入路徑取代。\n' +
+      '可照抄下一步：先用 `rg -n "手動|終端|瀏覽器|WebUI|Telegram" <plan檔>` 找到觸發行，改成對應的 HTTP API / CLI / 檔案寫入路徑。\n' +
       '若該步驟真的只能由人完成（例：Telegram 對 bot 發訊息以建立 owner 綁定），\n' +
       '必須顯式標記為 optional 並提供自動化的替代驗證方式，然後在該行加上\n' +
       '`<!-- headless-gate: reviewed -->` 才放行。';
@@ -523,7 +523,7 @@ async function main() {
       const hasWheel = /輪子[：:]/.test(planText);
       if (isCodingPlan && !hasWheel) {
         return warnFn(
-          'coding plan 缺「輪子：」決定行。\n' +
+          '何時會擋：ExitPlanMode 的 coding plan（含 `## 驗收` 或 `verify`）缺「輪子：」決定行；本次即因此出聲。\n' +
           WHEEL_HINT + '\n' +
           '在 plan 檔加一行「輪子：<裁決> <來源>」（裁決：不做／換題／設定／採用／改用／借鏡／自造），trivial 寫「輪子：不適用（原因）」。',
           'WHEEL', 'ExitPlanMode', 'plan-missing-wheel'
@@ -535,7 +535,7 @@ async function main() {
       if (isCodingPlan && hasWheel && !/輪子[：:]\s*不適用/.test(planText) &&
           priorArtSeen(payload.transcript_path || payload.transcriptPath) === false) {
         return warnFn(
-          '「輪子：」行有寫，但本 session 沒有任何一次 prior-art 檢索的實際工具呼叫。\n' +
+          '何時會擋：coding plan 寫了「輪子：」且不是「不適用」，但本 session 沒有任何一次 prior-art 檢索的實際工具呼叫；本次即因此出聲。\n' +
           '先實跑再下結論：' + WHEEL_HINT + '\n' +
           '真的是 trivial 單行改動 → 改寫成「輪子：不適用（原因）」即符合 8(a) 豁免。',
           'WHEEL', 'ExitPlanMode', 'plan-wheel-unverified'
@@ -551,7 +551,7 @@ async function main() {
         const hasSource = /https?:\/\/|[\w.-]+\/[\w.-]+|官方文件|官方文檔|release\s*notes|README/i.test(wheelLine);
         if (!hasSource) {
           return warnFn(
-            '「輪子：」行沒帶來源，只有結論。\n' +
+            '何時會擋：coding plan 的「輪子：」行沒帶來源、只有結論；本次即因此出聲。\n' +
             '加上可複查的出處（擇一）：repo `owner/name`、文件 URL、或「官方文件」字樣。\n' +
             '例：「輪子：借鏡 github/spec-kit 的 Phase 0 research.md 契約，不照搬整條工作流」。',
             'WHEEL', 'ExitPlanMode', 'plan-wheel-no-source'
@@ -606,7 +606,7 @@ async function main() {
             if (!fs.existsSync(GUARD_DIR)) fs.mkdirSync(GUARD_DIR, { recursive: true });
             fs.writeFileSync(paFlag, new Date().toISOString());
           } catch {}
-          return warnFn('要裝新依賴，但本 session 沒查過輪子。\n' + WHEEL_HINT, 'WHEEL', 'Bash', 'dep-add-no-prior-art');
+          return warnFn('何時會擋：Bash 要新增依賴（npm/pip/brew/cargo/go 等 install/add）且本 session 沒查過輪子；本次即因此出聲。\n' + WHEEL_HINT, 'WHEEL', 'Bash', 'dep-add-no-prior-art');
         }
       }
 
@@ -671,7 +671,7 @@ async function main() {
           fs.writeFileSync(paFlag, new Date().toISOString());
         } catch {}
         return warnFn(
-          '本 session 尚未偵測到 prior-art 檢索——查舊帳（fixindex）不等於查輪子。\n' + WHEEL_HINT,
+          '何時會擋：本 session 第一次 Edit/Write 前尚未偵測到 prior-art 檢索；查舊帳（fixindex）不等於查輪子，本次即因此出聲。\n' + WHEEL_HINT,
           'WHEEL', tool, 'no-prior-art'
         );
       }
